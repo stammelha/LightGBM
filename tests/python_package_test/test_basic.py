@@ -69,13 +69,13 @@ def test_basic(tmp_path):
     assert bst.feature_name() == feature_names
     pred_from_model_file = bst.predict(X_test)
     # we need to check the consistency of model file here, so test for exact equal
-    np.testing.assert_array_equal(pred_from_matr, pred_from_model_file)
+    np_assert_array_equal(pred_from_matr, pred_from_model_file, strict=True)
 
     # check early stopping is working. Make it stop very early, so the scores should be very close to zero
     pred_parameter = {"pred_early_stop": True, "pred_early_stop_freq": 5, "pred_early_stop_margin": 1.5}
     pred_early_stopping = bst.predict(X_test, **pred_parameter)
     # scores likely to be different, but prediction should still be the same
-    np.testing.assert_array_equal(np.sign(pred_from_matr), np.sign(pred_early_stopping))
+    np_assert_array_equal(np.sign(pred_from_matr), np.sign(pred_early_stopping), strict=True)
 
     # test that shape is checked during prediction
     bad_X_test = X_test[:, 1:]
@@ -213,7 +213,7 @@ def test_sequence_get_data(num_seq, rng):
 
     used_indices = rng.choice(a=np.arange(nrow), size=nrow // 3, replace=False)
     subset_data = seq_ds.subset(used_indices).construct()
-    np.testing.assert_array_equal(subset_data.get_data(), X[sorted(used_indices)])
+    np_assert_array_equal(subset_data.get_data(), X[sorted(used_indices)], strict=True)
 
 
 def test_chunked_dataset():
@@ -271,24 +271,27 @@ def test_add_features_throws_if_num_data_unequal(rng):
     X2 = rng.uniform(size=(10, 1))
     d1 = lgb.Dataset(X1).construct()
     d2 = lgb.Dataset(X2).construct()
-    with pytest.raises(lgb.basic.LightGBMError):
+    with pytest.raises(
+        lgb.basic.LightGBMError, match="Cannot add features from other Dataset with a different number of rows"
+    ):
         d1.add_features_from(d2)
 
 
 def test_add_features_throws_if_datasets_unconstructed(rng):
     X1 = rng.uniform(size=(100, 1))
     X2 = rng.uniform(size=(100, 1))
-    with pytest.raises(ValueError):
-        d1 = lgb.Dataset(X1)
-        d2 = lgb.Dataset(X2)
+    err_msg = "Both source and target Datasets must be constructed before adding features"
+    d1 = lgb.Dataset(X1)
+    d2 = lgb.Dataset(X2)
+    with pytest.raises(ValueError, match=err_msg):
         d1.add_features_from(d2)
-    with pytest.raises(ValueError):
-        d1 = lgb.Dataset(X1).construct()
-        d2 = lgb.Dataset(X2)
+    d1 = lgb.Dataset(X1).construct()
+    d2 = lgb.Dataset(X2)
+    with pytest.raises(ValueError, match=err_msg):
         d1.add_features_from(d2)
-    with pytest.raises(ValueError):
-        d1 = lgb.Dataset(X1)
-        d2 = lgb.Dataset(X2).construct()
+    d1 = lgb.Dataset(X1)
+    d2 = lgb.Dataset(X2).construct()
+    with pytest.raises(ValueError, match=err_msg):
         d1.add_features_from(d2)
 
 
@@ -383,7 +386,7 @@ def test_add_features_does_not_fail_if_initial_dataset_has_zero_informative_feat
     arr_a = np.zeros((100, 1), dtype=np.float32)
     arr_b = rng.uniform(size=(100, 5))
 
-    dataset_a = lgb.Dataset(arr_a).construct()
+    dataset_a = lgb.Dataset(arr_a, params={"verbose": 0}).construct()
     expected_msg = (
         "[LightGBM] [Warning] There are no meaningful features which satisfy "
         "the provided configuration. Decreasing Dataset parameters min_data_in_bin "
@@ -672,24 +675,39 @@ def test_list_to_1d_numpy(collection, dtype, rng):
         "2d_list": [[1], [2]],
     }
     y = collection2y[collection]
+    custom_name = "my_custom_variable"
+
     if collection.startswith("pd"):
-        if not PANDAS_INSTALLED:
-            pytest.skip("pandas is not installed")
-        else:
-            y = pd_Series(y)
+        pd = pytest.importorskip("pandas")
+        y = pd_Series(y)
+        if pd.api.types.is_object_dtype(y):
+            with pytest.raises(
+                ValueError,
+                match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: object",
+            ):
+                lgb.basic._list_to_1d_numpy(y, dtype=np.float32, name=custom_name)
+            return
+        elif pd.api.types.is_string_dtype(y):
+            with pytest.raises(
+                ValueError, match=r"pandas dtypes must be int, float or bool\.\nFields with bad pandas dtypes: 0: str"
+            ):
+                lgb.basic._list_to_1d_numpy(y, dtype=np.float32, name=custom_name)
+            return
+
     if isinstance(y, np.ndarray) and len(y.shape) == 2:
         with pytest.warns(UserWarning, match="column-vector"):
-            lgb.basic._list_to_1d_numpy(y, dtype=np.float32, name="list")
+            lgb.basic._list_to_1d_numpy(y, dtype=np.float32, name=custom_name)
         return
     elif isinstance(y, list) and isinstance(y[0], list):
-        with pytest.raises(TypeError):
-            lgb.basic._list_to_1d_numpy(y, dtype=np.float32, name="list")
+        err_msg = (
+            rf"Wrong type\(list\) for {custom_name}.\n"
+            r"It should be list, numpy 1-D array or pandas Series"
+        )
+        with pytest.raises(TypeError, match=err_msg):
+            lgb.basic._list_to_1d_numpy(y, dtype=np.float32, name=custom_name)
         return
-    elif isinstance(y, pd_Series) and y.dtype == object:
-        with pytest.raises(ValueError):
-            lgb.basic._list_to_1d_numpy(y, dtype=np.float32, name="list")
-        return
-    result = lgb.basic._list_to_1d_numpy(y, dtype=dtype, name="list")
+
+    result = lgb.basic._list_to_1d_numpy(y, dtype=dtype, name=custom_name)
     assert result.size == 10
     assert result.dtype == dtype
 
@@ -947,3 +965,93 @@ def test_max_depth_warning_is_raised_if_max_depth_gte_5_and_num_leaves_omitted(c
         "in params. Alternatively, pass (max_depth=-1) and just use 'num_leaves' to constrain model complexity."
     )
     assert expected_warning in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("dtype", ["float32", "int64"])
+def test_no_copy_in_dataset_from_numpy_2d(rng, order, dtype):
+    X = rng.random(size=(100, 3))
+    X = np.require(X, dtype=dtype, requirements=order)
+    X1d, layout = lgb.basic._np2d_to_np1d(X)
+    if order == "F":
+        assert layout == lgb.basic._C_API_IS_COL_MAJOR
+    else:
+        assert layout == lgb.basic._C_API_IS_ROW_MAJOR
+    if dtype == "float32":
+        assert np.shares_memory(X, X1d)
+    else:
+        # makes a copy
+        assert not np.shares_memory(X, X1d)
+
+
+def test_equal_datasets_from_row_major_and_col_major_data(tmp_path):
+    # row-major dataset
+    X_row, y = make_blobs(n_samples=1_000, n_features=3, centers=2)
+    assert X_row.flags["C_CONTIGUOUS"]
+    assert not X_row.flags["F_CONTIGUOUS"]
+    ds_row = lgb.Dataset(X_row, y)
+    ds_row_path = tmp_path / "ds_row.txt"
+    ds_row._dump_text(ds_row_path)
+
+    # col-major dataset
+    X_col = np.asfortranarray(X_row)
+    assert X_col.flags["F_CONTIGUOUS"]
+    assert not X_col.flags["C_CONTIGUOUS"]
+    ds_col = lgb.Dataset(X_col, y)
+    ds_col_path = tmp_path / "ds_col.txt"
+    ds_col._dump_text(ds_col_path)
+
+    # check datasets are equal
+    assert filecmp.cmp(ds_row_path, ds_col_path)
+
+
+def test_equal_datasets_from_one_and_several_matrices_w_different_layouts(rng, tmp_path):
+    # several matrices
+    mats = [np.require(rng.random(size=(100, 2)), requirements=order) for order in ("C", "F", "F", "C")]
+    several_path = tmp_path / "several.txt"
+    lgb.Dataset(mats)._dump_text(several_path)
+
+    # one matrix
+    mat = np.vstack(mats)
+    one_path = tmp_path / "one.txt"
+    lgb.Dataset(mat)._dump_text(one_path)
+
+    assert filecmp.cmp(one_path, several_path)
+
+
+@pytest.mark.parametrize(
+    "field_name",
+    [
+        "group",
+        "init_score",
+        pytest.param(
+            "position",
+            marks=pytest.mark.skipif(
+                getenv("TASK", "") == "cuda",
+                reason="Positions in learning to rank is not supported in CUDA version yet",
+            ),
+        ),
+        "weight",
+    ],
+)
+def test_set_field_none_removes_field(rng, field_name):
+    X = rng.uniform(size=(10, 1))
+    d = lgb.Dataset(X).construct()
+
+    if field_name == "group":
+        field = [5, 5]
+        expected = np.array([0, 5, 10], dtype=np.int32)
+    elif field_name == "position":
+        field = [100, 20, 100, 10, 30, 10, 30, 10, 30, 30]
+        expected = np.array([0, 1, 0, 2, 3, 2, 3, 2, 3, 3], dtype=np.int32)
+    else:
+        field = rng.uniform(size=10)
+        expected = field.astype(np.float64 if field_name == "init_score" else np.float32)
+
+    out = d.set_field(field_name, field)
+    assert out is d
+
+    np_assert_array_equal(d.get_field(field_name), expected, strict=True)
+
+    d.set_field(field_name, None)
+    assert d.get_field(field_name) is None

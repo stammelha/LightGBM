@@ -5,9 +5,10 @@
  * Author: Oliver Borchert
  */
 
-#ifndef LIGHTGBM_ARROW_H_
-#define LIGHTGBM_ARROW_H_
+#ifndef LIGHTGBM_INCLUDE_LIGHTGBM_ARROW_H_
+#define LIGHTGBM_INCLUDE_LIGHTGBM_ARROW_H_
 
+#ifdef __cplusplus
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -17,6 +18,7 @@
 #include <utility>
 #include <vector>
 #include <stdexcept>
+#endif
 
 /* -------------------------------------- C DATA INTERFACE ------------------------------------- */
 // The C data interface is taken from
@@ -72,6 +74,7 @@ struct ArrowArray {
 /*                                         CHUNKED ARRAY                                         */
 /* --------------------------------------------------------------------------------------------- */
 
+#ifdef __cplusplus
 namespace LightGBM {
 
 /**
@@ -122,7 +125,7 @@ class ArrowChunkedArray {
                            const struct ArrowSchema* schema)
       : releases_arrow_(true) {
     chunks_.reserve(n_chunks);
-    for (auto k = 0; k < n_chunks; ++k) {
+    for (int64_t k = 0; k < n_chunks; ++k) {
       if (chunks[k].length == 0) continue;
       chunks_.push_back(&chunks[k]);
     }
@@ -295,5 +298,6 @@ class ArrowTable {
 }  // namespace LightGBM
 
 #include "arrow.tpp"
+#endif /* __cplusplus */
 
-#endif /* LIGHTGBM_ARROW_H_ */
+#endif  // LIGHTGBM_INCLUDE_LIGHTGBM_ARROW_H_

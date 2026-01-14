@@ -2,8 +2,8 @@
  * Copyright (c) 2016 Microsoft Corporation. All rights reserved.
  * Licensed under the MIT License. See LICENSE file in the project root for license information.
  */
-#ifndef LIGHTGBM_BOOSTING_H_
-#define LIGHTGBM_BOOSTING_H_
+#ifndef LIGHTGBM_INCLUDE_LIGHTGBM_BOOSTING_H_
+#define LIGHTGBM_INCLUDE_LIGHTGBM_BOOSTING_H_
 
 #include <LightGBM/config.h>
 #include <LightGBM/meta.h>
@@ -74,7 +74,7 @@ class LIGHTGBM_EXPORT Boosting {
   /*!
   * \brief Update the tree output by new training data
   */
-  virtual void RefitTree(const std::vector<std::vector<int>>& tree_leaf_prediction) = 0;
+  virtual void RefitTree(const int* tree_leaf_prediction, const size_t nrow, const size_t ncol) = 0;
 
   /*!
   * \brief Training logic
@@ -328,4 +328,4 @@ class GBDTBase : public Boosting {
 
 }  // namespace LightGBM
 
-#endif   // LightGBM_BOOSTING_H_
+#endif   // LIGHTGBM_INCLUDE_LIGHTGBM_BOOSTING_H_

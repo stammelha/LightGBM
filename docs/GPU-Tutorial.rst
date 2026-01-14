@@ -3,8 +3,6 @@ LightGBM GPU Tutorial
 
 The purpose of this document is to give you a quick step-by-step tutorial on GPU training.
 
-For Windows, please see `GPU Windows Tutorial <./GPU-Windows.rst>`__.
-
 We will use the GPU instance on `Microsoft Azure cloud computing platform`_ for demonstration,
 but you can use any machine with modern AMD or NVIDIA GPUs.
 
@@ -176,8 +174,6 @@ Further Reading
 
 - `GPU SDK Correspondence and Device Targeting Table <./GPU-Targets.rst>`__
 
-- `GPU Windows Tutorial <./GPU-Windows.rst>`__
-
 Reference
 ---------
 
@@ -187,7 +183,7 @@ Huan Zhang, Si Si and Cho-Jui Hsieh. "`GPU Acceleration for Large-scale Tree Boo
 
 .. _Microsoft Azure cloud computing platform: https://azure.microsoft.com/
 
-.. _AMDGPU-Pro: https://www.amd.com/en/support
+.. _AMDGPU-Pro: https://www.amd.com/en/support.html
 
 .. _Python-package Examples: https://github.com/microsoft/LightGBM/tree/master/examples/python-guide
 
