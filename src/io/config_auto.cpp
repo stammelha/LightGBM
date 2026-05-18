@@ -139,6 +139,7 @@ const std::unordered_map<std::string, std::string>& Config::alias_table() {
   {"query_column", "group_column"},
   {"query", "group_column"},
   {"query_id", "group_column"},
+  {"position", "position_column"},
   {"ignore_feature", "ignore_column"},
   {"blacklist", "ignore_column"},
   {"cat_feature", "categorical_feature"},
@@ -280,6 +281,7 @@ const std::unordered_set<std::string>& Config::parameter_set() {
   "label_column",
   "weight_column",
   "group_column",
+  "position_column",
   "ignore_column",
   "categorical_feature",
   "forcedbins_filename",
@@ -559,6 +561,8 @@ void Config::GetMembersFromString(const std::unordered_map<std::string, std::str
   GetString(params, "weight_column", &weight_column);
 
   GetString(params, "group_column", &group_column);
+
+  GetString(params, "position_column", &position_column);
 
   GetString(params, "ignore_column", &ignore_column);
 
@@ -898,6 +902,7 @@ const std::unordered_map<std::string, std::vector<std::string>>& Config::paramet
     {"label_column", {"label"}},
     {"weight_column", {"weight"}},
     {"group_column", {"group", "group_id", "query_column", "query", "query_id"}},
+    {"position_column", {"position"}},
     {"ignore_column", {"ignore_feature", "blacklist"}},
     {"categorical_feature", {"cat_feature", "categorical_column", "cat_column", "categorical_features"}},
     {"forcedbins_filename", {}},
@@ -1043,6 +1048,7 @@ const std::unordered_map<std::string, std::string>& Config::ParameterTypes() {
     {"label_column", "string"},
     {"weight_column", "string"},
     {"group_column", "string"},
+    {"position_column", "string"},
     {"ignore_column", "vector<int>"},
     {"categorical_feature", "vector<int>"},
     {"forcedbins_filename", "string"},

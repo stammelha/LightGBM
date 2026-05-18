@@ -787,6 +787,24 @@ void Metadata::InsertAt(data_size_t start_index,
 
 void Metadata::FinishLoad() {
   CalculateQueryBoundaries();
+
+  if (!positions_.empty() && position_ids_.empty()) {
+    std::unordered_map<data_size_t, int> map_id2pos;
+    for (data_size_t i = 0; i < num_positions_; ++i) {
+      if (map_id2pos.count(positions_[i]) == 0) {
+        int pos = static_cast<int>(map_id2pos.size());
+        map_id2pos[positions_[i]] = pos;
+        position_ids_.push_back(std::to_string(positions_[i]));
+      }
+    }
+    
+    Log::Debug("number of unique positions found = %ld", position_ids_.size());
+
+    #pragma omp parallel for num_threads(OMP_NUM_THREADS()) schedule(static, 512) if (num_positions_ >= 1024)
+    for (data_size_t i = 0; i < num_positions_; ++i) {
+      positions_[i] = map_id2pos.at(positions_[i]);
+    }
+  }
 }
 
 #ifdef USE_CUDA

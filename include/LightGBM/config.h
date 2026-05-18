@@ -768,6 +768,15 @@ struct Config {
   // desc = **Note**: index starts from ``0`` and it doesn't count the label column when passing type is ``int``, e.g. when label is column\_0 and query\_id is column\_1, the correct parameter is ``query=0``
   std::string group_column = "";
 
+  // type = int or string
+  // alias = position
+  // desc = used to specify the impression position column
+  // desc = use number for index, e.g. ``position=0`` means column\_0 is the position
+  // desc = add a prefix ``name:`` for column name, e.g. ``position=name:position``
+  // desc = **Note**: works only in case of loading data directly from text file
+  // desc = **Note**: index starts from ``0`` and it doesn't count the label column when passing type is ``int``
+  std::string position_column = "";
+
   // type = multi-int or string
   // alias = ignore_feature, blacklist
   // desc = used to specify some ignoring columns in training

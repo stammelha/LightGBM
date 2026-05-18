@@ -29,6 +29,7 @@ DatasetLoader::DatasetLoader(const Config& io_config, const PredictFunction& pre
   label_idx_ = 0;
   weight_idx_ = NO_SPECIFIC;
   group_idx_ = NO_SPECIFIC;
+  position_idx_ = NO_SPECIFIC;
   SetHeader(filename);
   store_raw_ = false;
   if (io_config.linear_tree) {
@@ -170,6 +171,26 @@ void DatasetLoader::SetHeader(const char* filename) {
         Log::Info("Using column number %d as group/query id", group_idx_);
       }
       ignore_features_.emplace(group_idx_);
+    }
+    // load position idx
+    if (config_.position_column.size() > 0) {
+      if (Common::StartsWith(config_.position_column, name_prefix)) {
+        std::string name = config_.position_column.substr(name_prefix.size());
+        if (name2idx.count(name) > 0) {
+          position_idx_ = name2idx[name];
+          Log::Info("Using column %s as position", name.c_str());
+        } else {
+          Log::Fatal("Could not find position column %s in data file", name.c_str());
+        }
+      } else {
+        if (!Common::AtoiAndCheck(config_.position_column.c_str(), &position_idx_)) {
+          Log::Fatal("position_column is not a number,\n"
+                     "if you want to use a column name,\n"
+                     "please add the prefix \"name:\" to the column name");
+        }
+        Log::Info("Using column number %d as position", position_idx_);
+      }
+      ignore_features_.emplace(position_idx_);
     }
   }
   if (config_.categorical_feature.size() > 0) {
@@ -1128,6 +1149,7 @@ void DatasetLoader::ConstructBinMappersFromTextData(int rank, int num_machines,
   }
   CHECK(weight_idx_ < 0 || weight_idx_ < dataset->num_total_features_);
   CHECK(group_idx_ < 0 || group_idx_ < dataset->num_total_features_);
+  CHECK(position_idx_ < 0 || position_idx_ < dataset->num_total_features_);
 
   // fill feature_names_ if not header
   if (feature_names_.empty()) {
@@ -1313,6 +1335,8 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
             dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
           } else if (inner_data.first == group_idx_) {
             dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
+          } else if (inner_data.first == position_idx_) {
+            dataset->metadata_.SetPositionAt(i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }
@@ -1372,6 +1396,8 @@ void DatasetLoader::ExtractFeaturesFromMemory(std::vector<std::string>* text_dat
             dataset->metadata_.SetWeightAt(i, static_cast<label_t>(inner_data.second));
           } else if (inner_data.first == group_idx_) {
             dataset->metadata_.SetQueryAt(i, static_cast<data_size_t>(inner_data.second));
+          } else if (inner_data.first == position_idx_) {
+            dataset->metadata_.SetPositionAt(i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }
@@ -1447,6 +1473,8 @@ void DatasetLoader::ExtractFeaturesFromFile(const char* filename, const Parser* 
             dataset->metadata_.SetWeightAt(start_idx + i, static_cast<label_t>(inner_data.second));
           } else if (inner_data.first == group_idx_) {
             dataset->metadata_.SetQueryAt(start_idx + i, static_cast<data_size_t>(inner_data.second));
+          } else if (inner_data.first == position_idx_) {
+            dataset->metadata_.SetPositionAt(start_idx + i, static_cast<data_size_t>(inner_data.second));
           }
         }
       }

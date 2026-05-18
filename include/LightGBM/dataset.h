@@ -186,6 +186,19 @@ class Metadata {
     queries_[idx] = static_cast<data_size_t>(value);
   }
 
+  /*!
+  * \brief Set Position for one record
+  * \param idx Index of this record
+  * \param value Position value of this record
+  */
+  inline void SetPositionAt(data_size_t idx, data_size_t value) {
+    if (positions_.empty()) {
+      positions_.resize(num_data_, 0);
+      num_positions_ = num_data_;
+    }
+    positions_[idx] = static_cast<data_size_t>(value);
+  }
+
   /*! \brief Load initial scores from file */
   void LoadInitialScore(const std::string& data_filename);
 

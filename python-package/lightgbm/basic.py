@@ -2010,6 +2010,7 @@ class Dataset:
                 "feature_pre_filter",
                 "forcedbins_filename",
                 "group_column",
+                "position_column",
                 "header",
                 "ignore_column",
                 "is_enable_sparse",
