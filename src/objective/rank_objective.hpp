@@ -306,7 +306,10 @@ class LambdarankNDCG : public RankingObjective {
 
           // more relevant (clicked) gets debiased by less relevant (unclicked)
           i_costs_buffer_[tid][debias_high_rank] += p_cost / j_biases_pow_[debias_low_rank];
+          i_counts_buffer_[tid][debias_high_rank] += 1;
+
           j_costs_buffer_[tid][debias_low_rank] += p_cost / i_biases_pow_[debias_high_rank];  // and vice versa
+          j_counts_buffer_[tid][debias_low_rank] += 1;
         }
         
         // update
@@ -406,21 +409,31 @@ class LambdarankNDCG : public RankingObjective {
     j_biases_pow_.resize(ipw_bias_size_);
     i_costs_.resize(ipw_bias_size_);
     j_costs_.resize(ipw_bias_size_);
+    i_counts_.resize(ipw_bias_size_);
+    j_counts_.resize(ipw_bias_size_);
 
     for (int i = 0; i < ipw_bias_size_; ++i) {
       // init position biases
       i_biases_pow_[i] = 1.0f;
       j_biases_pow_[i] = 1.0f;
 
-      // init position gradients
+      // init position gradients & counts
       i_costs_[i] = 0.0f;
       j_costs_[i] = 0.0f;
+      i_counts_[i] = 0;
+      j_counts_[i] = 0;
     }
 
     // init gradient buffers for gathering results across threads
+    i_costs_buffer_.clear();
+    j_costs_buffer_.clear();
+    i_counts_buffer_.clear();
+    j_counts_buffer_.clear();
     for (int i = 0; i < num_threads_; i++) {
       i_costs_buffer_.emplace_back(ipw_bias_size_, 0.0f);
       j_costs_buffer_.emplace_back(ipw_bias_size_, 0.0f);
+      i_counts_buffer_.emplace_back(ipw_bias_size_, 0);
+      j_counts_buffer_.emplace_back(ipw_bias_size_, 0);
     }
     if (num_position_ids_ > 0 && unbiased_) {
       Log::Info("Initialized IPW position biases with %d actual position slots", ipw_bias_size_);
@@ -434,7 +447,9 @@ class LambdarankNDCG : public RankingObjective {
     for (int i = 0; i < num_threads_; i++) {
       for (int j = 0; j < ipw_bias_size_; j++) {
         i_costs_[j] += i_costs_buffer_[i][j];
+        i_counts_[j] += i_counts_buffer_[i][j];
         j_costs_[j] += j_costs_buffer_[i][j];
+        j_counts_[j] += j_counts_buffer_[i][j];
       }
     }
 
@@ -442,21 +457,29 @@ class LambdarankNDCG : public RankingObjective {
       for (int j = 0; j < ipw_bias_size_; j++) {
         // clear buffer for next run
         i_costs_buffer_[i][j] = 0.0f;
+        i_counts_buffer_[i][j] = 0;
         j_costs_buffer_[i][j] = 0.0f;
+        j_counts_buffer_[i][j] = 0;
       }
     }
 
+    // calculate normalized average costs per pair
+    double i_avg_0 = (i_counts_[0] > 0) ? (i_costs_[0] / i_counts_[0]) : 1.0;
+    double j_avg_0 = (j_counts_[0] > 0) ? (j_costs_[0] / j_counts_[0]) : 1.0;
+
     for (int i = 0; i < ipw_bias_size_; i++) {
-      // Update bias safely avoiding 0 / 0 or div by 0
-      double i_ratio = (i_costs_[0] > 1e-12) ? (i_costs_[i] / i_costs_[0]) : 1.0;
-      double j_ratio = (j_costs_[0] > 1e-12) ? (j_costs_[i] / j_costs_[0]) : 1.0;
+      double i_avg_i = (i_counts_[i] > 0) ? (i_costs_[i] / i_counts_[i]) : 0.0;
+      double j_avg_i = (j_counts_[i] > 0) ? (j_costs_[i] / j_counts_[i]) : 0.0;
 
-      // Propensity clipping: keep propensity ratio within reasonable bounds [0.01, 100.0]
-      i_ratio = std::max(0.01, std::min(100.0, i_ratio));
-      j_ratio = std::max(0.01, std::min(100.0, j_ratio));
+      double i_ratio = (i_avg_0 > 1e-12) ? (i_avg_i / i_avg_0) : 1.0;
+      double j_ratio = (j_avg_0 > 1e-12) ? (j_avg_i / j_avg_0) : 1.0;
 
-      i_biases_pow_[i] = static_cast<label_t>(std::max(0.01, pow(i_ratio, position_bias_regularizer)));
-      j_biases_pow_[i] = static_cast<label_t>(std::max(0.01, pow(j_ratio, position_bias_regularizer)));
+      // Propensity clipping: keep propensity ratio within valid bounds [0.05, 1.0]
+      i_ratio = std::max(0.05, std::min(1.0, i_ratio));
+      j_ratio = std::max(0.05, std::min(1.0, j_ratio));
+
+      i_biases_pow_[i] = static_cast<label_t>(pow(i_ratio, position_bias_regularizer));
+      j_biases_pow_[i] = static_cast<label_t>(pow(j_ratio, position_bias_regularizer));
     }
 
     LogDebugPositionBiases();
@@ -464,7 +487,9 @@ class LambdarankNDCG : public RankingObjective {
     for (int i = 0; i < ipw_bias_size_; i++) {
       // Clear position info
       i_costs_[i] = 0.0f;
+      i_counts_[i] = 0;
       j_costs_[i] = 0.0f;
+      j_counts_[i] = 0;
     }
   }
 
@@ -535,12 +560,16 @@ class LambdarankNDCG : public RankingObjective {
   /*! \brief power of (unclick) position biases */
   mutable std::vector<label_t> j_biases_pow_;
 
-  // mutable double position cost;
+  // mutable double position cost & count buffers;
   mutable std::vector<label_t> i_costs_;
+  mutable std::vector<int> i_counts_;
   mutable std::vector<std::vector<label_t>> i_costs_buffer_;
+  mutable std::vector<std::vector<int>> i_counts_buffer_;
 
   mutable std::vector<label_t> j_costs_;
+  mutable std::vector<int> j_counts_;
   mutable std::vector<std::vector<label_t>> j_costs_buffer_;
+  mutable std::vector<std::vector<int>> j_counts_buffer_;
 
   /*! 
    * \brief Should use lambdarank with position bias correction
