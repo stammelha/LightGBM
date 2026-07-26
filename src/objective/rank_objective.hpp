@@ -395,6 +395,8 @@ class LambdarankNDCG : public RankingObjective {
       bias_second_derivative -= position_bias_regularization_ * instance_count;
       // do Newton-Raphson step to update position bias factors
       pos_biases_[i] += learning_rate_ * bias_first_derivative / (std::abs(bias_second_derivative) + 0.001);
+      // clamp pos_biases_ to [-5.0, 5.0] to prevent position bias factor from saturating the sigmoid gradients
+      pos_biases_[i] = static_cast<label_t>(std::max(-5.0, std::min(5.0, static_cast<double>(pos_biases_[i]))));
     }
     LogDebugPositionBiasFactors();
   }
