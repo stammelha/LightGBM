@@ -2114,6 +2114,40 @@ class Dataset:
 
         # process for args
         params = {} if params is None else params
+
+        # handle string column names for label, weight, group, position
+        if isinstance(label, str):
+            label_col = label[5:] if label.startswith("name:") else label
+            if isinstance(data, pd_DataFrame) and label_col in data.columns:
+                label = data[label_col]
+            elif isinstance(data, (str, Path)):
+                params["label_column"] = label if label.startswith("name:") else f"name:{label}"
+                label = None
+
+        if isinstance(weight, str):
+            weight_col = weight[5:] if weight.startswith("name:") else weight
+            if isinstance(data, pd_DataFrame) and weight_col in data.columns:
+                weight = data[weight_col]
+            elif isinstance(data, (str, Path)):
+                params["weight_column"] = weight if weight.startswith("name:") else f"name:{weight}"
+                weight = None
+
+        if isinstance(group, str):
+            group_col = group[5:] if group.startswith("name:") else group
+            if isinstance(data, pd_DataFrame) and group_col in data.columns:
+                group = data[group_col]
+            elif isinstance(data, (str, Path)):
+                params["group_column"] = group if group.startswith("name:") else f"name:{group}"
+                group = None
+
+        if isinstance(position, str):
+            pos_col = position[5:] if position.startswith("name:") else position
+            if isinstance(data, pd_DataFrame) and pos_col in data.columns:
+                position = data[pos_col]
+            elif isinstance(data, (str, Path)):
+                params["position_column"] = position if position.startswith("name:") else f"name:{position}"
+                position = None
+
         args_names = inspect.signature(self.__class__._lazy_init).parameters.keys()
         for key in params.keys():
             if key in args_names:
