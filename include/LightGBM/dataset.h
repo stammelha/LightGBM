@@ -72,12 +72,13 @@ class Metadata {
   ~Metadata();
 
   /*!
-  * \brief Initial work, will allocate space for label, weight (if exists) and query (if exists)
+  * \brief Initial work, will allocate space for label, weight (if exists), query (if exists) and position (if exists)
   * \param num_data Number of training data
   * \param weight_idx Index of weight column, < 0 means doesn't exists
   * \param query_idx Index of query id column, < 0 means doesn't exists
+  * \param position_idx Index of position column, < 0 means doesn't exists
   */
-  void Init(data_size_t num_data, int weight_idx, int query_idx);
+  void Init(data_size_t num_data, int weight_idx, int query_idx, int position_idx = -1);
 
   /*!
   * \brief Allocate space for label, weight (if exists), initial score (if exists) and query (if exists)
@@ -193,8 +194,11 @@ class Metadata {
   */
   inline void SetPositionAt(data_size_t idx, data_size_t value) {
     if (positions_.empty()) {
-      positions_.resize(num_data_, 0);
-      num_positions_ = num_data_;
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (positions_.empty()) {
+        positions_.resize(num_data_, 0);
+        num_positions_ = num_data_;
+      }
     }
     positions_[idx] = static_cast<data_size_t>(value);
   }

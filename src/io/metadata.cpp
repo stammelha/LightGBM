@@ -40,7 +40,7 @@ void Metadata::Init(const char* data_filename) {
 Metadata::~Metadata() {
 }
 
-void Metadata::Init(data_size_t num_data, int weight_idx, int query_idx) {
+void Metadata::Init(data_size_t num_data, int weight_idx, int query_idx, int position_idx) {
   num_data_ = num_data;
   label_ = std::vector<label_t>(num_data_);
   if (weight_idx >= 0) {
@@ -62,6 +62,15 @@ void Metadata::Init(data_size_t num_data, int weight_idx, int query_idx) {
     }
     queries_ = std::vector<data_size_t>(num_data_, 0);
     query_load_from_file_ = false;
+  }
+  if (position_idx >= 0) {
+    if (!positions_.empty()) {
+      Log::Info("Using position in data file, ignoring the additional position file");
+      positions_.clear();
+    }
+    positions_ = std::vector<data_size_t>(num_data_, 0);
+    num_positions_ = num_data_;
+    position_load_from_file_ = false;
   }
 }
 
