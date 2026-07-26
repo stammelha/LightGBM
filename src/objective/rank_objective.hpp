@@ -283,12 +283,6 @@ class LambdarankNDCG : public RankingObjective {
         int debias_high_rank = static_cast<int>(std::min(high, truncation_level_ - 1));
         int debias_low_rank = static_cast<int>(std::min(low, truncation_level_ - 1));
 
-        if (num_position_ids_ > 0) {
-          const data_size_t start = query_boundaries_[query_id];
-          debias_high_rank = static_cast<int>(std::min(positions_[start + high], truncation_level_ - 1));
-          debias_low_rank = static_cast<int>(std::min(positions_[start + low], truncation_level_ - 1));
-        }
-
         if (unbiased_) {
           double p_cost = log(1.0f / (1.0f - p_lambda)) * delta_pair_NDCG;
 

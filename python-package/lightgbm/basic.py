@@ -2099,6 +2099,57 @@ class Dataset:
         if data is None:
             self._handle = None
             return self
+        # process for args
+        params = {} if params is None else params
+
+        # handle string column names for label, weight, group, position
+        # must run BEFORE _data_from_pandas() which converts DataFrame to numpy
+        _columns_to_drop: List[str] = []
+        if isinstance(data, pd_DataFrame):
+            if isinstance(label, str):
+                label_col = label[5:] if label.startswith("name:") else label
+                if label_col in data.columns:
+                    label = data[label_col]
+                    _columns_to_drop.append(label_col)
+
+            if isinstance(weight, str):
+                weight_col = weight[5:] if weight.startswith("name:") else weight
+                if weight_col in data.columns:
+                    weight = data[weight_col]
+                    _columns_to_drop.append(weight_col)
+
+            if isinstance(group, str):
+                group_col = group[5:] if group.startswith("name:") else group
+                if group_col in data.columns:
+                    group = data[group_col]
+                    _columns_to_drop.append(group_col)
+
+            if isinstance(position, str):
+                pos_col = position[5:] if position.startswith("name:") else position
+                if pos_col in data.columns:
+                    position = data[pos_col]
+                    _columns_to_drop.append(pos_col)
+
+            if _columns_to_drop:
+                data = data.drop(columns=_columns_to_drop)
+
+        elif isinstance(data, (str, Path)):
+            if isinstance(label, str):
+                params["label_column"] = label if label.startswith("name:") else f"name:{label}"
+                label = None
+
+            if isinstance(weight, str):
+                params["weight_column"] = weight if weight.startswith("name:") else f"name:{weight}"
+                weight = None
+
+            if isinstance(group, str):
+                params["group_column"] = group if group.startswith("name:") else f"name:{group}"
+                group = None
+
+            if isinstance(position, str):
+                params["position_column"] = position if position.startswith("name:") else f"name:{position}"
+                position = None
+
         if reference is not None:
             self.pandas_categorical = reference.pandas_categorical
             categorical_feature = reference.categorical_feature
@@ -2111,42 +2162,6 @@ class Dataset:
             )
         elif _is_pyarrow_table(data) and feature_name == "auto":
             feature_name = data.column_names
-
-        # process for args
-        params = {} if params is None else params
-
-        # handle string column names for label, weight, group, position
-        if isinstance(label, str):
-            label_col = label[5:] if label.startswith("name:") else label
-            if isinstance(data, pd_DataFrame) and label_col in data.columns:
-                label = data[label_col]
-            elif isinstance(data, (str, Path)):
-                params["label_column"] = label if label.startswith("name:") else f"name:{label}"
-                label = None
-
-        if isinstance(weight, str):
-            weight_col = weight[5:] if weight.startswith("name:") else weight
-            if isinstance(data, pd_DataFrame) and weight_col in data.columns:
-                weight = data[weight_col]
-            elif isinstance(data, (str, Path)):
-                params["weight_column"] = weight if weight.startswith("name:") else f"name:{weight}"
-                weight = None
-
-        if isinstance(group, str):
-            group_col = group[5:] if group.startswith("name:") else group
-            if isinstance(data, pd_DataFrame) and group_col in data.columns:
-                group = data[group_col]
-            elif isinstance(data, (str, Path)):
-                params["group_column"] = group if group.startswith("name:") else f"name:{group}"
-                group = None
-
-        if isinstance(position, str):
-            pos_col = position[5:] if position.startswith("name:") else position
-            if isinstance(data, pd_DataFrame) and pos_col in data.columns:
-                position = data[pos_col]
-            elif isinstance(data, (str, Path)):
-                params["position_column"] = position if position.startswith("name:") else f"name:{position}"
-                position = None
 
         args_names = inspect.signature(self.__class__._lazy_init).parameters.keys()
         for key in params.keys():
