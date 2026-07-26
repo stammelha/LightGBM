@@ -66,12 +66,13 @@ class RankingObjective : public ObjectiveFunction {
       const data_size_t start = query_boundaries_[query_index];
       const data_size_t cnt = query_boundaries_[query_index + 1] - query_boundaries_[query_index];
       std::vector<double> score_adjusted;
-      if (num_position_ids_ > 0) {
+      if (num_position_ids_ > 0 && apply_position_score_adjustment_) {
         for (data_size_t j = 0; j < cnt; ++j) {
           score_adjusted.push_back(score[start + j] + pos_biases_[positions_[start + j]]);
         }
       }
-      GetGradientsForOneQuery(query_index, cnt, label_ + start, num_position_ids_ > 0 ? score_adjusted.data() : score + start,
+      GetGradientsForOneQuery(query_index, cnt, label_ + start,
+                              (num_position_ids_ > 0 && apply_position_score_adjustment_) ? score_adjusted.data() : score + start,
                               gradients + start, hessians + start);
       if (weights_ != nullptr) {
         for (data_size_t j = 0; j < cnt; ++j) {
@@ -82,7 +83,7 @@ class RankingObjective : public ObjectiveFunction {
         }
       }
     }
-    if (num_position_ids_ > 0) {
+    if (num_position_ids_ > 0 && apply_position_score_adjustment_) {
       UpdatePositionBiasFactors(gradients, hessians);
     }
   }
@@ -131,6 +132,9 @@ class RankingObjective : public ObjectiveFunction {
   double learning_rate_;
   /*! \brief Position bias regularization */
   double position_bias_regularization_;
+  /*! \brief Whether to apply GAM-style position score adjustment.
+   *  Disabled when IPW (unbiased) debiasing is active to prevent double-debiasing. */
+  bool apply_position_score_adjustment_ = true;
 };
 
 /*!
@@ -164,6 +168,9 @@ class LambdarankNDCG : public RankingObjective {
 
     if (unbiased_) {
       Log::Info("Unbiased Lambdamart Activated!");
+      // Disable GAM-style position score adjustment when using IPW debiasing
+      // to prevent double-debiasing (IPW handles position bias via i_biases_pow_/j_biases_pow_)
+      apply_position_score_adjustment_ = false;
     }
   }
 
@@ -280,8 +287,17 @@ class LambdarankNDCG : public RankingObjective {
         double p_lambda = GetSigmoid(delta_score);
         double p_hessian = p_lambda * (1.0f - p_lambda);
 
-        int debias_high_rank = static_cast<int>(std::min(high, truncation_level_ - 1));
-        int debias_low_rank = static_cast<int>(std::min(low, truncation_level_ - 1));
+        int debias_high_rank, debias_low_rank;
+        if (num_position_ids_ > 0) {
+          // use actual presentation positions from training data
+          const data_size_t start = query_boundaries_[query_id];
+          debias_high_rank = static_cast<int>(positions_[start + high]);
+          debias_low_rank = static_cast<int>(positions_[start + low]);
+        } else {
+          // fall back to document indices as proxy for position
+          debias_high_rank = static_cast<int>(std::min(high, truncation_level_ - 1));
+          debias_low_rank = static_cast<int>(std::min(low, truncation_level_ - 1));
+        }
 
         if (unbiased_) {
           double p_cost = log(1.0f / (1.0f - p_lambda)) * delta_pair_NDCG;
@@ -379,12 +395,17 @@ class LambdarankNDCG : public RankingObjective {
   }
 
   void InitPositionBiasesAndGradients() {
-    i_biases_pow_.resize(truncation_level_);
-    j_biases_pow_.resize(truncation_level_);
-    i_costs_.resize(truncation_level_);
-    j_costs_.resize(truncation_level_);
+    // when position data is provided, size bias arrays to num_position_ids_
+    // so each actual presentation slot gets its own bias estimate;
+    // otherwise fall back to truncation_level_ (original behavior)
+    ipw_bias_size_ = (num_position_ids_ > 0 && unbiased_) ? num_position_ids_ : truncation_level_;
 
-    for (int i = 0; i < truncation_level_; ++i) {
+    i_biases_pow_.resize(ipw_bias_size_);
+    j_biases_pow_.resize(ipw_bias_size_);
+    i_costs_.resize(ipw_bias_size_);
+    j_costs_.resize(ipw_bias_size_);
+
+    for (int i = 0; i < ipw_bias_size_; ++i) {
       // init position biases
       i_biases_pow_[i] = 1.0f;
       j_biases_pow_[i] = 1.0f;
@@ -396,30 +417,34 @@ class LambdarankNDCG : public RankingObjective {
 
     // init gradient buffers for gathering results across threads
     for (int i = 0; i < num_threads_; i++) {
-      i_costs_buffer_.emplace_back(truncation_level_, 0.0f);
-      j_costs_buffer_.emplace_back(truncation_level_, 0.0f);
+      i_costs_buffer_.emplace_back(ipw_bias_size_, 0.0f);
+      j_costs_buffer_.emplace_back(ipw_bias_size_, 0.0f);
     }
-    Log::Info("Initialized position biased");
+    if (num_position_ids_ > 0 && unbiased_) {
+      Log::Info("Initialized IPW position biases with %d actual position slots", ipw_bias_size_);
+    } else {
+      Log::Info("Initialized IPW position biases with truncation_level=%d", ipw_bias_size_);
+    }
   }
 
   void UpdatePositionBiasesAndGradients() const {
     // accumulate the parallel results
     for (int i = 0; i < num_threads_; i++) {
-      for (int j = 0; j < truncation_level_; j++) {
+      for (int j = 0; j < ipw_bias_size_; j++) {
         i_costs_[j] += i_costs_buffer_[i][j];
         j_costs_[j] += j_costs_buffer_[i][j];
       }
     }
 
     for (int i = 0; i < num_threads_; i++) {
-      for (int j = 0; j < truncation_level_; j++) {
+      for (int j = 0; j < ipw_bias_size_; j++) {
         // clear buffer for next run
         i_costs_buffer_[i][j] = 0.0f;
         j_costs_buffer_[i][j] = 0.0f;
       }
     }
 
-    for (int i = 0; i < truncation_level_; i++) {
+    for (int i = 0; i < ipw_bias_size_; i++) {
       // Update bias
       i_biases_pow_[i] = pow(i_costs_[i] / i_costs_[0], position_bias_regularizer);
       j_biases_pow_[i] = pow(j_costs_[i] / j_costs_[0], position_bias_regularizer);
@@ -427,7 +452,7 @@ class LambdarankNDCG : public RankingObjective {
 
     LogDebugPositionBiases();
 
-    for (int i = 0; i < truncation_level_; i++) {
+    for (int i = 0; i < ipw_bias_size_; i++) {
       // Clear position info
       i_costs_[i] = 0.0f;
       j_costs_[i] = 0.0f;
@@ -448,7 +473,7 @@ class LambdarankNDCG : public RankingObjective {
     Log::Debug(message_stream.str().c_str());
     message_stream.str("");
 
-    for (int i = 0; i < truncation_level_; ++i) {
+    for (int i = 0; i < ipw_bias_size_; ++i) {
       message_stream  << std::setw(10) << i
                       << std::setw(15) << i_biases_pow_[i]
                       << std::setw(15) << j_biases_pow_[i]
@@ -522,6 +547,10 @@ class LambdarankNDCG : public RankingObjective {
 
   /*! \brief Number of threads */
   int num_threads_;
+
+  /*! \brief Size of IPW bias arrays: num_position_ids_ when position data
+   *  is provided with unbiased mode, otherwise truncation_level_ */
+  int ipw_bias_size_;
 };
 
 /*!
