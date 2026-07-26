@@ -289,10 +289,10 @@ class LambdarankNDCG : public RankingObjective {
 
         int debias_high_rank, debias_low_rank;
         if (num_position_ids_ > 0) {
-          // use actual presentation positions from training data
+          // use actual presentation positions from training data with bounds checking
           const data_size_t start = query_boundaries_[query_id];
-          debias_high_rank = static_cast<int>(positions_[start + high]);
-          debias_low_rank = static_cast<int>(positions_[start + low]);
+          debias_high_rank = std::max(0, std::min(static_cast<int>(positions_[start + high]), ipw_bias_size_ - 1));
+          debias_low_rank = std::max(0, std::min(static_cast<int>(positions_[start + low]), ipw_bias_size_ - 1));
         } else {
           // fall back to document indices as proxy for position
           debias_high_rank = static_cast<int>(std::min(high, truncation_level_ - 1));
@@ -300,7 +300,9 @@ class LambdarankNDCG : public RankingObjective {
         }
 
         if (unbiased_) {
-          double p_cost = log(1.0f / (1.0f - p_lambda)) * delta_pair_NDCG;
+          // clamp p_lambda to avoid log(1 / 0) = inf
+          const double safe_p_lambda = std::min(p_lambda, 1.0 - 1e-12);
+          double p_cost = log(1.0f / (1.0f - safe_p_lambda)) * delta_pair_NDCG;
 
           // more relevant (clicked) gets debiased by less relevant (unclicked)
           i_costs_buffer_[tid][debias_high_rank] += p_cost / j_biases_pow_[debias_low_rank];
@@ -445,9 +447,16 @@ class LambdarankNDCG : public RankingObjective {
     }
 
     for (int i = 0; i < ipw_bias_size_; i++) {
-      // Update bias
-      i_biases_pow_[i] = pow(i_costs_[i] / i_costs_[0], position_bias_regularizer);
-      j_biases_pow_[i] = pow(j_costs_[i] / j_costs_[0], position_bias_regularizer);
+      // Update bias safely avoiding 0 / 0 or div by 0
+      double i_ratio = (i_costs_[0] > 1e-12) ? (i_costs_[i] / i_costs_[0]) : 1.0;
+      double j_ratio = (j_costs_[0] > 1e-12) ? (j_costs_[i] / j_costs_[0]) : 1.0;
+
+      // Propensity clipping: keep propensity ratio within reasonable bounds [0.01, 100.0]
+      i_ratio = std::max(0.01, std::min(100.0, i_ratio));
+      j_ratio = std::max(0.01, std::min(100.0, j_ratio));
+
+      i_biases_pow_[i] = static_cast<label_t>(std::max(0.01, pow(i_ratio, position_bias_regularizer)));
+      j_biases_pow_[i] = static_cast<label_t>(std::max(0.01, pow(j_ratio, position_bias_regularizer)));
     }
 
     LogDebugPositionBiases();
